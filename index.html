@@ -1534,35 +1534,7 @@
             z-index: 1;
         }
 
-        /* Rotating Background Gradient Beam (Uiverse by bhaveshxrawat adapted to AEGIS theme) */
-        .meth-flow-col::before {
-            content: '';
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            width: 140px;
-            height: 500%;
-            background-image: linear-gradient(180deg, #FFB800 0%, #38BDF8 35%, #A855F7 70%, #FFB800 100%);
-            transform: translate(-50%, -50%) rotate(0deg);
-            animation: rotBGimg 4s linear infinite;
-            transition: opacity 0.3s linear;
-            z-index: 0;
-            will-change: transform;
-            pointer-events: none;
-            opacity: 0.85;
-        }
 
-        /* Inner Obsidian Body with 2px Border Inset */
-        .meth-flow-col::after {
-            content: '';
-            position: absolute;
-            background: #0B0D13;
-            inset: 2px;
-            border-radius: 6px;
-            z-index: 1;
-            pointer-events: none;
-            transition: background 0.3s ease;
-        }
 
         /* Ensure all card interior content sits above the rotating beam */
         .meth-flow-col > * {
@@ -1570,33 +1542,8 @@
             z-index: 2;
         }
 
-        .meth-flow-col:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 12px 35px rgba(0, 0, 0, 0.65), 0 0 18px rgba(255, 184, 0, 0.22);
-        }
 
-        .meth-flow-col:hover::before {
-            background-image: linear-gradient(180deg, #FFD700 0%, #00F0FF 30%, #EC4899 65%, #FFB800 100%);
-            animation-duration: 2.8s;
-            opacity: 1;
-        }
 
-        .meth-flow-col:hover::after {
-            background: #11141D;
-        }
-
-        /* Active / Highlighted Stage Card */
-        .meth-flow-col.highlight-yellow::before,
-        .meth-flow-col.highlight-gold::before {
-            background-image: linear-gradient(180deg, #FFB800 0%, #FFFFFF 30%, #38BDF8 65%, #FFB800 100%) !important;
-            animation-duration: 2.8s;
-            opacity: 1;
-        }
-
-        .meth-flow-col.highlight-yellow::after,
-        .meth-flow-col.highlight-gold::after {
-            background: #12100A !important;
-        }
 
         .meth-flow-col.highlight-yellow,
         .meth-flow-col.highlight-gold {
@@ -2001,48 +1948,7 @@
             z-index: 1;
         }
 
-        /* Rotating Background Gradient Beam (Uiverse by bhaveshxrawat adapted to AEGIS theme) */
-        .s-card::before {
-            content: '';
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            width: 140px;
-            height: 500%;
-            background-image: linear-gradient(180deg, #FFB800 0%, #38BDF8 35%, #A855F7 70%, #FFB800 100%);
-            transform: translate(-50%, -50%) rotate(0deg);
-            animation: rotBGimg 4s linear infinite;
-            transition: opacity 0.3s linear;
-            z-index: 0;
-            will-change: transform;
-            pointer-events: none;
-            opacity: 0.85;
-        }
 
-        /* Status-specific laser beam border colors */
-        .s-card.border-green::before {
-            background-image: linear-gradient(180deg, #22C55E 0%, #38BDF8 35%, #FFB800 70%, #22C55E 100%);
-        }
-
-        .s-card.border-yellow::before {
-            background-image: linear-gradient(180deg, #FFB800 0%, #F59E0B 35%, #FFFFFF 70%, #FFB800 100%);
-        }
-
-        .s-card.border-red::before {
-            background-image: linear-gradient(180deg, #EF4444 0%, #FFB800 35%, #F43F5E 70%, #EF4444 100%);
-        }
-
-        /* Inner Obsidian Body with 2px Border Inset */
-        .s-card::after {
-            content: '';
-            position: absolute;
-            background: #0E1016;
-            inset: 2px;
-            border-radius: 6px;
-            z-index: 1;
-            pointer-events: none;
-            transition: background 0.3s ease;
-        }
 
         /* Ensure all station card interior content sits above the rotating beam */
         .s-card > * {
@@ -2050,15 +1956,7 @@
             z-index: 2;
         }
 
-        .s-card:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), 0 0 18px rgba(255, 184, 0, 0.22);
-        }
 
-        .s-card:hover::before {
-            filter: brightness(1.25);
-            animation-duration: 2.8s;
-        }
         .s-card-info {
             display: flex;
             flex-direction: column;

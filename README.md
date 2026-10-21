@@ -12,48 +12,131 @@
 1. [Overview](#-overview)
 2. [Key Features](#-key-features)
 3. [Architecture & Models](#-architecture--models)
-4. [Monitored Stations](#-monitored-stations)
-5. [Data Sources](#-data-sources)
-6. [System Requirements](#-system-requirements)
-7. [Installation & Setup](#-installation--setup)
-8. [Usage & Dashboard Guide](#-usage--dashboard-guide)
-9. [API Documentation](#-api-documentation)
-10. [Project Structure](#-project-structure)
-11. [Troubleshooting](#-troubleshooting)
-12. [License & Copyright](#-license--copyright)
-13. [Contact](#-contact)
+4. [Results](#-results)
+5. [Data & Evaluation](#-data--evaluation)
+6. [Limitations / Status](#-limitations--status)
+7. [Monitored Stations](#-monitored-stations)
+8. [Data Sources](#-data-sources)
+9. [System Requirements](#-system-requirements)
+10. [Installation & Setup](#-installation--setup)
+11. [Usage & Dashboard Guide](#-usage--dashboard-guide)
+12. [API Documentation](#-api-documentation)
+13. [Project Structure](#-project-structure)
+14. [Troubleshooting](#-troubleshooting)
+15. [License & Copyright](#-license--copyright)
+16. [Contact](#-contact)
 
 ---
 
 ## 🔭 Overview
 
-**AEGIS (Advanced Early-warning GNSS Ionospheric System)** is an operational AI platform designed to predict ionospheric disturbances and the resulting positioning errors in GNSS (Global Navigation Satellite Systems) signals. During severe space weather events—like solar flares and coronal mass ejections (CMEs)—the ionosphere becomes highly turbulent, causing signal delays, scintillations, and lock-loss for GPS receivers on Earth. 
+**AEGIS (Advanced Early-warning GNSS Ionospheric System)** is a local, AI-based tool that tries to forecast how much ionospheric disturbance—driven by solar activity—will degrade GPS/GNSS positioning accuracy over four ground stations in the Indian subcontinent.
 
-AEGIS uses an ensemble of deep learning (**Attention-based BiLSTM**) and gradient boosting (**XGBoost**) models trained on years of historical ionospheric Total Electron Content (TEC) data, solar wind parameters, and geomagnetic indices. It delivers **1-hour, 3-hour, and 6-hour ahead forecasts** for four critical Indian GNSS ground stations, serving the predictions through a modern, real-time web dashboard.
+The system trains on years of historical Total Electron Content (TEC) data and solar-wind/geomagnetic indices. At runtime it pulls live space-weather telemetry and produces **1-hour, 3-hour, and 6-hour ahead TEC forecasts**, which are then converted to estimated positioning error in metres using a standard ionospheric mapping formula. Results are displayed on a local web dashboard with uncertainty bands.
+
+This is a research and demonstration project. It is not certified for navigation, aviation, or any safety-critical use.
 
 ---
 
 ## ✨ Key Features
 
 - **Real-Time Data Ingestion:** Automatically streams live telemetry from NOAA SWPC and ACE satellites (Kp index, IMF Bz, solar wind speed, X-ray flux, proton flux).
-- **Hybrid AI Forecasting:** Utilizes 24 dedicated models (AttentionBiLSTM + XGBoost) across 4 stations and 3 forecast horizons.
-- **Conformal Prediction:** Provides statistically rigorous uncertainty bands (confidence intervals) for every forecast, ensuring reliability for mission-critical operations.
+- **Hybrid AI Forecasting:** Uses 24 dedicated models (AttentionBiLSTM + XGBoost) across 4 stations and 3 forecast horizons.
+- **Conformal Prediction:** Provides uncertainty bands (confidence intervals) for every forecast, calibrated on a held-out validation set.
 - **Interactive 3D Dashboard:** Features an animated WebGL globe, real-time space weather alerts, interactive charts (Chart.js), and dynamic GPS error gauges.
 - **Historical Replay Mode:** Allows users to simulate past severe geomagnetic storms (e.g., March 2023 G4 storm, May 2024 G5 storm) to analyze system performance.
 - **Local & Private:** Runs entirely on your local machine with zero cloud dependency.
-- **FastAPI Backend:** High-performance async Python backend for low-latency inference.
+- **FastAPI Backend:** Async Python backend for low-latency inference.
 
 ---
 
 ## 🧠 Architecture & Models
 
-AEGIS operates using a sophisticated data and modeling pipeline:
+AEGIS uses a two-stage modeling pipeline:
 
-1. **Data Acquisition:** Live telemetry is ingested continuously by a background thread running in the FastAPI server. Missing data points are imputed on the fly.
-2. **Feature Engineering:** Raw solar parameters are transformed into time-series sequences. 
-3. **Deep Learning (AttentionBiLSTM):** Captures complex temporal dependencies in space weather data. The attention mechanism helps the model focus on critical moments (e.g., sudden jumps in X-ray flux).
-4. **Gradient Boosting (XGBoost):** Acts as a robust ensemble partner, excellent at handling tabular data and non-linear interactions between geomagnetic indices.
-5. **Output:** The ensemble predicts the Total Electron Content (TEC), which is then mathematically converted into estimated GNSS positioning error (in meters) based on satellite elevation angles and augmentation modes (like GAGAN/SBAS).
+1. **Data Acquisition:** Live telemetry is ingested continuously by a background thread in the FastAPI server. Missing data points are imputed on the fly.
+2. **Feature Engineering:** Raw solar parameters are transformed into time-series sequences, including diurnal/seasonal harmonics, Equatorial Ionization Anomaly (EIA) fountain gradients, and lagged derivatives of geomagnetic indices.
+3. **Deep Learning (AttentionBiLSTM):** A bidirectional LSTM with a temporal attention mechanism captures complex dependencies in the solar-wind sequence. The attention layer helps the model weight critical moments such as sudden jumps in X-ray flux or sharp Dst drops.
+4. **Gradient Boosting (XGBoost):** Acts as a residual corrector on top of the LSTM—trained to predict the LSTM's remaining error using the same physics features plus storm-severity sample weighting (up to 15× for high-Kp/deep-Dst hours).
+5. **Conformal Prediction:** After ensemble training, a split-conformal calibration step is run on a held-out validation fold. Nonconformity scores are normalised by a real-time space-weather severity scale `s(Kp, Dst)`, so the prediction interval widens automatically during storm periods. Calibration used the validation portion of the 2020–2022 training window (roughly 20% of non-storm hours held out from training).
+6. **Output:** The ensemble predicts TEC (in TECU), which is converted to estimated GNSS positioning error (in metres) via a standard obliquity mapping formula based on satellite elevation angle and augmentation mode (Single / Dual frequency / GAGAN-SBAS).
+
+---
+
+## 📊 Results
+
+Test-set performance of the final ensemble (AttentionBiLSTM + XGBoost residual stack) on the held-out period (March 2023 – June 2024). The **baseline** shown here is a plain LSTM trained without attention or residual stacking (Stage 2 in the pipeline). No naive persistence baseline (TEC at *t* = TEC at *t − h*) has been computed yet.
+
+> Units: MAE and RMSE in TECU (1 TECU ≈ 0.16 m single-frequency error at zenith).
+
+| Station | Horizon | MAE — Ensemble | RMSE — Ensemble | MAE — Baseline | RMSE — Baseline |
+|---|---|---|---|---|---|
+| **Hyderabad** | 1 h | 4.67 | 7.07 | 5.32 | 6.94 |
+| **Hyderabad** | 3 h | 8.11 | 11.04 | 9.90 | 12.87 |
+| **Hyderabad** | 6 h | 9.26 | 13.23 | 12.93 | 16.99 |
+| **Bangalore** | 1 h | 4.48 | 6.14 | 5.06 | 6.65 |
+| **Bangalore** | 3 h | 6.72 | 8.92 | 8.64 | 11.41 |
+| **Bangalore** | 6 h | 7.14 | 9.33 | 10.52 | 13.92 |
+| **Lucknow** | 1 h | 6.16 | 9.01 | 7.43 | 10.37 |
+| **Lucknow** | 3 h | 8.81 | 12.27 | 11.06 | 14.89 |
+| **Lucknow** | 6 h | 11.06 | 15.79 | 14.50 | 20.01 |
+| **Colombo** | 1 h | 4.75 | 6.39 | 5.27 | 6.88 |
+| **Colombo** | 3 h | 6.91 | 9.19 | 9.29 | 11.93 |
+| **Colombo** | 6 h | 7.81 | 10.64 | 11.46 | 15.13 |
+
+Conformal prediction intervals were verified to hold **~93–96% empirical coverage** under calm conditions (Kp < 5) and **≥95.7% under storm conditions** (Kp ≥ 5) across all 12 models.
+
+### Diagnostic Plots
+
+Residuals (actual − predicted) over the full test window, showing behaviour around both the March 2023 G4 event (left cluster) and the May 2024 G5 event (right cluster):
+
+**Bangalore — 1 h horizon**
+![Bangalore 1h residuals](diagnostics/residuals_bangalore_1h.png)
+
+**Hyderabad — 3 h horizon**
+![Hyderabad 3h residuals](diagnostics/residuals_hyderabad_3h.png)
+
+**Lucknow — 6 h horizon (hardest case)**
+![Lucknow 6h residuals](diagnostics/residuals_lucknow_6h.png)
+
+---
+
+## 🗂 Data & Evaluation
+
+### TEC Training Data
+
+| Item | Detail |
+|---|---|
+| **Source** | NASA CDDIS archive — RINEX-format GNSS observation files, processed to derive Vertical TEC (VTEC) per station |
+| **Solar/geomagnetic** | NOAA GOES X-ray flux, DSCOVR/ACE solar wind, Kyoto WDC Dst, NOAA Kp |
+| **Years covered** | 2020-01-01 through 2024-12-31 (hourly resolution) |
+| **Train split** | Chronological 80 / 20 block split. Blocks separated by gaps > 1 h are kept contiguous |
+| **Validation** | ~20% of training-period hours, held out inside the training window, used for LSTM early stopping and conformal calibration |
+| **Test set** | The final ~20% of chronological blocks, which includes the **March 2023 G4 storm window (2023-03-17 – 2023-04-30)**, held out from all training and calibration |
+| **May 2024 G5 storm** | Falls in the natural test-period chronology (2024-05); also held out |
+
+Both major storm events were **never seen during training or calibration**. They appear only in the test set, which is why the residual plots show large spikes at those dates.
+
+---
+
+## ⚠️ Limitations / Status
+
+### What has been validated
+- MAE and RMSE on the held-out test set (2023-03 to 2024-06) for all 4 stations × 3 horizons.
+- Conformal prediction interval coverage, separately checked under calm (Kp < 5) and storm (Kp ≥ 5) conditions.
+- Qualitative visual inspection of residuals around the March 2023 G4 and May 2024 G5 events.
+
+### What has NOT been validated
+- **GPS positioning error figures are estimated, not measured.** The metre-values on the dashboard are derived from the TEC forecast using a standard ionospheric mapping formula (`error ≈ 40.3 / f² × VTEC / sin(elevation)`). They have **not** been cross-checked against real GPS receiver logs or independently measured positioning errors.
+- The models have not been tested on stations outside the four covered sites, or on solar-cycle conditions beyond 2020–2024.
+- Live-feed inference accuracy: the pipeline was evaluated on archived data; real-time data latency and imputation artefacts have not been formally benchmarked.
+- No comparison against a true climatological persistence baseline (i.e., "TEC at time *t* equals TEC at *t − h*"). The baseline in the Results table is a simpler LSTM, not a naive persistence model.
+
+### What is planned
+- Add a naive persistence baseline to the evaluation pipeline.
+- Validate estimated GPS errors against actual receiver pseudorange residuals for at least one station.
+- Extend coverage to additional Indian GNSS reference stations (IGS / CORS network).
+- Explore solar-cycle generalisation by retraining with pre-2020 data.
 
 ---
 
@@ -72,7 +155,19 @@ AEGIS provides localized forecasts for the following critical nodes in the India
 
 ## 📡 Data Sources
 
-AEGIS relies on high-cadence, publicly available data streams (no API keys required):
+AEGIS uses two categories of data: **training data** (historical, used to build and calibrate the models) and **live inputs** (streamed at runtime for inference).
+
+### Training Data
+
+| Parameter | Source | Years | Use Case |
+|---|---|---|---|
+| **Vertical TEC** | NASA CDDIS (RINEX obs. files) | 2020–2024 | Primary target variable for all 12 models |
+| **Kp Index** | NOAA SWPC | 2020–2024 | Geomagnetic storm severity feature |
+| **Solar Wind / IMF** | DSCOVR / ACE | 2020–2024 | IMF Bz, solar wind speed, density features |
+| **X-ray Flux** | GOES-16 | 2020–2024 | Solar flare proxy feature |
+| **Dst Index** | Kyoto WDC | 2020–2024 | Ring current / storm main-phase feature |
+
+### Live Inputs (Runtime Inference)
 
 | Parameter | Source | Update Frequency | Use Case |
 |---|---|---|---|
