@@ -4065,7 +4065,10 @@
 
         <!-- SLIDE 1: HERO -->
         <div class="slide active" id="slide-0">
-            <canvas id="hero-blackhole-canvas" class="bg-video" aria-hidden="true"></canvas>
+            <video id="hero-video" class="bg-video" autoplay muted loop playsinline preload="auto" style="filter: brightness(0.45) contrast(1.05);">
+                <source src="/static/hero_bg.mov" type="video/mp4">
+                <source src="/static/hero_bg.mov" type="video/quicktime">
+            </video>
             <div class="video-overlay"></div>
             <div class="flare-graphic"></div>
             <div class="s1-content">
@@ -7756,174 +7759,34 @@
             setTimeout(window._initAfterPreloader, 5000);
         }
 
-        // --- 9. WebGL Black Hole Accretion Disk Background (Slide 1) ---
+        // --- 9. Page 1 Hero Video Control ---
         window.addEventListener('DOMContentLoaded', () => {
             try {
-                const canvas = document.getElementById('hero-blackhole-canvas');
+                const videoEl = document.getElementById('hero-video');
                 const slide0 = document.getElementById('slide-0');
-                if (!canvas || typeof THREE === 'undefined') return;
-
-                const renderer = new THREE.WebGLRenderer({
-                    canvas: canvas,
-                    antialias: false,
-                    alpha: true,
-                    powerPreference: 'high-performance'
-                });
-                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-
-                const scene = new THREE.Scene();
-                const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-
-                const uniforms = {
-                    u_time: { value: 0.0 },
-                    u_resolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) }
-                };
-
-                const vertexShader = `
-                    varying vec2 vUv;
-                    void main() {
-                        vUv = uv;
-                        gl_Position = vec4(position, 1.0);
-                    }
-                `;
-
-                const fragmentShader = `
-                    precision highp float;
-                    uniform float u_time;
-                    uniform vec2 u_resolution;
-                    varying vec2 vUv;
-
-                    float hash(vec2 p) {
-                        p = fract(p * vec2(123.34, 456.21));
-                        p += dot(p, p + 45.32);
-                        return fract(p.x * p.y);
-                    }
-
-                    float noise(vec2 p) {
-                        vec2 i = floor(p);
-                        vec2 f = fract(p);
-                        f = f * f * (3.0 - 2.0 * f);
-                        float a = hash(i);
-                        float b = hash(i + vec2(1.0, 0.0));
-                        float c = hash(i + vec2(0.0, 1.0));
-                        float d = hash(i + vec2(1.0, 1.0));
-                        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-                    }
-
-                    float fbm(vec2 p) {
-                        float v = 0.0;
-                        float a = 0.5;
-                        for (int i = 0; i < 4; i++) {
-                            v += a * noise(p);
-                            p *= 2.05;
-                            a *= 0.5;
-                        }
-                        return v;
-                    }
-
-                    void main() {
-                        vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
-                        // Offset black hole slightly right so it frames beside the left-aligned hero text
-                        vec2 center = vec2(0.28, -0.02);
-                        vec2 p = uv - center;
-
-                        // Subtle tilt for relativistic accretion disk
-                        float r = length(p);
-                        float angle = atan(p.y, p.x);
-
-                        // Event horizon & photon ring
-                        float horizonRadius = 0.21;
-                        float photonRing = exp(-pow((r - horizonRadius * 1.06) * 28.0, 2.0)) * 1.35;
-
-                        // Tilted disk coordinates
-                        vec2 diskUv = vec2(p.x, p.y * 3.1 + 0.04 * sin(p.x * 4.0));
-                        float dr = length(diskUv);
-                        float diskAngle = atan(diskUv.y, diskUv.x);
-
-                        // Swirling plasma bands
-                        float swirl = diskAngle - 1.6 / (dr + 0.15) - u_time * 0.55;
-                        float streaks = fbm(vec2(dr * 9.0 - u_time * 0.35, swirl * 2.5));
-                        float fine = fbm(vec2(dr * 18.0, swirl * 5.0 + u_time * 0.2));
-
-                        float diskMask = smoothstep(0.18, 0.26, dr) * smoothstep(0.95, 0.30, dr);
-                        // Doppler beaming (brighter on approaching left side)
-                        float doppler = 0.72 + 0.45 * cos(diskAngle + 0.4);
-                        float diskIntensity = diskMask * (0.45 + 0.9 * streaks + 0.4 * fine) * doppler;
-
-                        // Gravitationally lensed upper/lower halo around shadow
-                        float lensedHalo = exp(-pow((r - 0.27) * 8.5, 2.0)) * (0.45 + 0.55 * fbm(vec2(r * 10.0, angle * 3.0 - u_time * 0.4)));
-                        float outerGlow = exp(-r * 2.8) * 0.32;
-
-                        // Palette: deep space navy, AEGIS gold (#C5A059 / #FFAE00), hot white core
-                        vec3 col = vec3(0.02, 0.03, 0.06);
-                        vec3 goldHot = vec3(1.0, 0.86, 0.58);
-                        vec3 goldWarm = vec3(0.82, 0.55, 0.18);
-                        vec3 amberDeep = vec3(0.45, 0.18, 0.05);
-
-                        col += mix(amberDeep, goldWarm, clamp(streaks * 1.2, 0.0, 1.0)) * diskIntensity * 1.35;
-                        col += goldHot * pow(clamp(diskIntensity, 0.0, 1.0), 2.2) * 0.9;
-                        col += goldWarm * lensedHalo * 0.75;
-                        col += goldHot * photonRing * 0.85;
-                        col += vec3(0.55, 0.38, 0.16) * outerGlow;
-
-                        // Faint background stars
-                        vec2 starGrid = floor(uv * 110.0);
-                        float starSeed = hash(starGrid);
-                        if (starSeed > 0.992 && r > horizonRadius * 1.25) {
-                            float twinkle = 0.5 + 0.5 * sin(u_time * 2.0 + starSeed * 50.0);
-                            col += vec3(0.85, 0.9, 1.0) * twinkle * 0.6;
-                        }
-
-                        // Carve pure black event horizon shadow
-                        float shadow = smoothstep(horizonRadius - 0.012, horizonRadius + 0.012, r);
-                        col *= shadow;
-                        // Add thin inner photon ring edge over shadow boundary
-                        col += goldHot * photonRing * 0.55;
-
-                        gl_FragColor = vec4(col, 1.0);
-                    }
-                `;
-
-                const material = new THREE.ShaderMaterial({
-                    uniforms: uniforms,
-                    vertexShader: vertexShader,
-                    fragmentShader: fragmentShader,
-                    depthWrite: false,
-                    depthTest: false
-                });
-
-                const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
-                scene.add(quad);
-
-                function resizeBlackHole() {
-                    const w = slide0 ? slide0.clientWidth : window.innerWidth;
-                    const h = slide0 ? slide0.clientHeight : window.innerHeight;
-                    if (w > 0 && h > 0) {
-                        renderer.setSize(w, h, false);
-                        uniforms.u_resolution.value.set(w * renderer.getPixelRatio(), h * renderer.getPixelRatio());
-                    }
-                }
-                resizeBlackHole();
-                window.addEventListener('resize', resizeBlackHole);
+                if (!videoEl) return;
 
                 const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                 if (prefersReducedMotion) {
-                    uniforms.u_time.value = 1.5;
-                    renderer.render(scene, camera);
+                    videoEl.pause();
                     return;
                 }
 
-                let startTime = performance.now();
-                function animateBlackHole(now) {
-                    requestAnimationFrame(animateBlackHole);
-                    if (document.hidden) return;
-                    if (slide0 && !slide0.classList.contains('active')) return;
-                    uniforms.u_time.value = (now - startTime) * 0.001;
-                    renderer.render(scene, camera);
+                videoEl.play().catch(() => {});
+
+                // Pause when leaving Page 1 to save resources; resume on return
+                if (slide0 && typeof MutationObserver !== 'undefined') {
+                    const observer = new MutationObserver(() => {
+                        if (slide0.classList.contains('active')) {
+                            videoEl.play().catch(() => {});
+                        } else {
+                            videoEl.pause();
+                        }
+                    });
+                    observer.observe(slide0, { attributes: true, attributeFilter: ['class'] });
                 }
-                requestAnimationFrame(animateBlackHole);
-            } catch (bhErr) {
-                console.warn("Black hole WebGL init error:", bhErr);
+            } catch (videoErr) {
+                console.warn("Hero video init error:", videoErr);
             }
         });
 

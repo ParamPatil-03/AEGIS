@@ -582,6 +582,10 @@ def health_check():
 if os.path.isdir("fonts"):
     app.mount("/fonts", StaticFiles(directory="fonts"), name="fonts")
 
+# Mount static directory for hero media assets
+if os.path.isdir("static"):
+    app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 # ── Request Logging, Security Headers & Rate-Limiting Middleware ──────────────
 from collections import defaultdict, deque
