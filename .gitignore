@@ -32,6 +32,7 @@ data/raw/*
 data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
+!data/processed/test_data.csv
 data/live_buffer*
 
 # Heavy Trained Model Weights

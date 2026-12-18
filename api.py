@@ -159,8 +159,8 @@ class ModelStore:
                     logger.error(f"Missing model files for {key}!")
                     continue
 
-                # Load PyTorch checkpoint
-                ckpt = torch.load(lstm_path, map_location=self.device)
+                # Load PyTorch checkpoint safely (weights_only=True prevents arbitrary pickle execution)
+                ckpt = torch.load(lstm_path, map_location=self.device, weights_only=True)
                 feat_cols = ckpt['feature_cols']
                 self.feature_cols[key] = feat_cols
 
@@ -535,13 +535,21 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Enable CORS for local web development
+# Enable CORS — restrict origins in production via ALLOWED_ORIGINS (comma-separated)
+_raw_origins = os.getenv("ALLOWED_ORIGINS", "")
+_allowed_origins = [o.strip() for o in _raw_origins.split(",") if o.strip()]
+_render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip()
+if _render_url and _render_url not in _allowed_origins:
+    _allowed_origins.append(_render_url)
+if not _allowed_origins:
+    _allowed_origins = ["http://127.0.0.1:8000", "http://localhost:8000"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -562,7 +570,7 @@ def health_check():
     if _models_load_error:
         return {
             "status": "error",
-            "detail": _models_load_error,
+            "detail": "Model initialization failed. Check server logs for details.",
         }
     return {
         "status": "loading",
@@ -575,15 +583,58 @@ if os.path.isdir("fonts"):
     app.mount("/fonts", StaticFiles(directory="fonts"), name="fonts")
 
 
-# ── Request Logging Middleware ────────────────────────────────────────────────
+# ── Request Logging, Security Headers & Rate-Limiting Middleware ──────────────
+from collections import defaultdict, deque
+
+_RATE_LIMIT_WINDOW_SEC = 60
+_RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_PER_MIN", "120"))
+_rate_buckets: Dict[str, deque] = defaultdict(deque)
+_rate_lock = threading.Lock()
+
+
+def _get_client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     start_time = time.time()
+    client_ip = _get_client_ip(request)
+    path = request.url.path
+
+    # Rate-limit API inference/data endpoints (skip health probes & static assets)
+    if path.startswith("/api/") and path != "/api/health":
+        now = time.time()
+        with _rate_lock:
+            bucket = _rate_buckets[client_ip]
+            cutoff = now - _RATE_LIMIT_WINDOW_SEC
+            while bucket and bucket[0] < cutoff:
+                bucket.popleft()
+            if len(bucket) >= _RATE_LIMIT_MAX_REQUESTS:
+                return Response(
+                    content=json.dumps({"detail": "Rate limit exceeded. Please retry shortly."}),
+                    status_code=429,
+                    media_type="application/json",
+                )
+            bucket.append(now)
+
     response: Response = await call_next(request)
+
+    # Security headers
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    if request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
     duration_ms = (time.time() - start_time) * 1000.0
     logger.info(
-        f"{request.method} {request.url.path} "
-        f"status={response.status_code} latency={duration_ms:.2f}ms client={request.client.host if request.client else 'unknown'}"
+        f"{request.method} {path} "
+        f"status={response.status_code} latency={duration_ms:.2f}ms client={client_ip}"
     )
     return response
 
@@ -840,15 +891,22 @@ def get_status():
 
 # ── WebSocket Real-Time Telemetry Engine ───────────────────────────────────────
 
+MAX_WS_CONNECTIONS = int(os.getenv("MAX_WS_CONNECTIONS", "100"))
+
+
 class ConnectionManager:
     """Manages active browser WebSocket subscriptions for real-time telemetry streaming."""
     def __init__(self):
         self.active_connections: List[WebSocket] = []
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket) -> bool:
+        if len(self.active_connections) >= MAX_WS_CONNECTIONS:
+            await websocket.close(code=1013, reason="Server connection limit reached")
+            return False
         await websocket.accept()
         self.active_connections.append(websocket)
         logger.info(f"[WS] Client connected. Total active connections: {len(self.active_connections)}")
+        return True
 
     def disconnect(self, websocket: WebSocket):
         if websocket in self.active_connections:
@@ -895,7 +953,7 @@ def build_telemetry_payload() -> dict:
         return payload
     except Exception as e:
         logger.warning(f"[WS] Failed building telemetry payload: {e}")
-        return {"type": "error", "message": str(e)}
+        return {"type": "error", "message": "Telemetry update temporarily unavailable."}
 
 
 @app.websocket("/ws/telemetry")
@@ -904,7 +962,8 @@ async def websocket_telemetry_endpoint(websocket: WebSocket):
     Real-time bidirectional WebSocket stream pushing space-weather telemetry,
     live solar wind / F10.7 / IMF parameters, and multi-station positioning error forecasts.
     """
-    await ws_manager.connect(websocket)
+    if not await ws_manager.connect(websocket):
+        return
     try:
         # Push initial state immediately upon handshake
         init_pkt = build_telemetry_payload()

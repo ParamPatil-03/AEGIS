@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: aegis-forecasting
+    runtime: python
+    # Standard plan (2 GB RAM) recommended for PyTorch + 24 in-memory models.
+    # Free/Starter (512 MB) may OOM during model loading.
+    plan: standard
+    buildCommand: pip install -r requirements.txt && python download_models.py
+    startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: AEGIS_MODELS_SHA256
+        sync: false
+      - key: EARTHDATA_USER
+        sync: false
+      - key: EARTHDATA_PASS
+        sync: false
